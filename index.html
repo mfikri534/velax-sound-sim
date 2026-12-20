@@ -203,21 +203,22 @@
 
   <script>
     // =========================================================================
-    // 1. STATE & FUSION CONFIG
+    // 1. STATE & GPS CONFIG (TANPA ACCELEROMETER / ANTI JALAN KAKI)
     // =========================================================================
+    const MOTOR_SPEED_THRESHOLD_KMH = 6.5; // Batas minimal agar dianggap melaju naik motor
+    const GPS_NOISE_FLOOR_KMH = 6.0;       // Abaikan drift/noise GPS saat jalan kaki/diam
+
     const state = {
       running: false,
       mode: 'gps', // 'gps' | 'sim'
       soundType: 'futuristic', // 'futuristic' | 'sport' | 'engine'
       volume: 0.8,
       simSpeedKmh: 0,
-      gangMode: true,
+      gangMode: false, // Default mati agar tidak berdengung saat berhenti/jalan kaki
 
-      // Sensor Fusion
+      // GPS Tracking
       lastPos: null,
       fusedGpsKmh: 0,
-      motionKmh: 0,
-      lastMotionMs: 0,
       accuracy: null,
       source: 'IDLE',
       effectiveKmh: 0,
@@ -409,7 +410,7 @@
     }
 
     // =========================================================================
-    // 4. SENSOR FUSION (GPS SPEED -> HAVERSINE DELTA -> ACCELEROMETER)
+    // 4. GPS SPEED + HAVERSINE DELTA (TANPA DEVICEMOTION)
     // =========================================================================
     function haversineMeters(lat1, lon1, lat2, lon2) {
       const R = 6371000;
@@ -440,23 +441,36 @@
           updateMap(latitude, longitude, accuracy);
 
           let candidateKmh = null;
-          if (typeof speed === 'number' && !Number.isNaN(speed) && speed > 0.4 && accuracy <= 35) {
-            candidateKmh = speed * 3.6;
-            state.source = 'GPS';
-          } else if (state.lastPos) {
+
+          // Prioritas 1: Kecepatan native GPS yang valid & di atas noise floor jalan kaki
+          if (typeof speed === 'number' && !Number.isNaN(speed) && accuracy <= 25) {
+            const kmh = speed * 3.6;
+            if (kmh >= GPS_NOISE_FLOOR_KMH) {
+              candidateKmh = kmh;
+              state.source = 'GPS';
+            }
+          }
+
+          // Prioritas 2: Delta koordinat (hanya jika perpindahan cukup jauh & akurat)
+          if (candidateKmh === null && state.lastPos) {
             const dtSec = (now - state.lastPos.ts) / 1000;
             const distM = haversineMeters(state.lastPos.lat, state.lastPos.lon, latitude, longitude);
-            if (dtSec >= 0.8 && dtSec <= 6 && distM >= 2.5 && accuracy <= 45) {
-              candidateKmh = (distM / dtSec) * 3.6;
-              state.source = 'DELTA';
+            if (dtSec >= 1.2 && dtSec <= 6 && distM >= 8 && accuracy <= 25) {
+              const deltaKmh = (distM / dtSec) * 3.6;
+              if (deltaKmh >= GPS_NOISE_FLOOR_KMH) {
+                candidateKmh = deltaKmh;
+                state.source = 'DELTA';
+              }
             }
           }
 
           state.lastPos = { lat: latitude, lon: longitude, ts: now };
+
           if (candidateKmh !== null) {
-            state.fusedGpsKmh = state.fusedGpsKmh * 0.6 + candidateKmh * 0.4;
+            state.fusedGpsKmh = state.fusedGpsKmh * 0.65 + candidateKmh * 0.35;
           } else {
-            state.fusedGpsKmh = Math.max(0, state.fusedGpsKmh * 0.8);
+            state.fusedGpsKmh = Math.max(0, state.fusedGpsKmh * 0.65);
+            if (state.fusedGpsKmh < 1) state.fusedGpsKmh = 0;
           }
         },
         (err) => {
@@ -464,30 +478,6 @@
         },
         { enableHighAccuracy: true, maximumAge: 500, timeout: 5000 }
       );
-    }
-
-    function initMotionSensor() {
-      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-        DeviceMotionEvent.requestPermission().catch(() => {});
-      }
-      window.addEventListener('devicemotion', (e) => {
-        const now = performance.now();
-        const dt = state.lastMotionMs ? (now - state.lastMotionMs) / 1000 : 0;
-        state.lastMotionMs = now;
-        if (dt <= 0 || dt > 0.25) return;
-
-        const a = e.acceleration;
-        if (!a || a.x === null) return;
-        const mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
-
-        // Threshold anti-getaran stang
-        if (mag > 1.25) {
-          state.motionKmh = Math.min(20, state.motionKmh + mag * dt * 6.0);
-          if (state.fusedGpsKmh < 1.5) state.source = 'MOTION';
-        } else {
-          state.motionKmh = Math.max(0, state.motionKmh - dt * 5.0);
-        }
-      });
     }
 
     // Loop update kecepatan & suara (10x per detik)
@@ -504,13 +494,18 @@
         state.source = 'SIMULASI';
       } else {
         const gpsFresh = state.lastPos && Date.now() - state.lastPos.ts < 3000;
-        const base = gpsFresh ? Math.max(state.fusedGpsKmh, state.motionKmh) : state.motionKmh;
+        const rawKmh = gpsFresh ? state.fusedGpsKmh : 0;
 
-        if (base < 1.5 && state.gangMode) {
-          state.effectiveKmh = 4.5; // Gang Creep floor
-          state.source = 'GANG_IDLE';
+        if (rawKmh < MOTOR_SPEED_THRESHOLD_KMH) {
+          if (state.gangMode) {
+            state.effectiveKmh = 4.5; // Opsional jika toggle Gang Creep dinyalakan manual
+            state.source = 'GANG_IDLE';
+          } else {
+            state.effectiveKmh = 0;
+            state.source = gpsFresh ? 'BELOW_THRESHOLD' : 'NO_SIGNAL';
+          }
         } else {
-          state.effectiveKmh = Math.min(60, base);
+          state.effectiveKmh = Math.min(60, rawKmh);
         }
       }
 
