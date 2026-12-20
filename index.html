@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Velax Sound Sim — Yadea Velax H</title>
+
+  <!-- Konfigurasi PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="apple-touch-icon" href="icon-512.png" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet Map CSS & JS (Gratis & Tanpa API Key) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            neuCyan: '#00F0FF',
+            neuYellow: '#FFE600',
+            neuPink: '#FF4F9A',
+            neuGreen: '#00E676',
+            neuBg: '#FFFDF5'
+          },
+          boxShadow: {
+            neu: '4px 4px 0px 0px #000000',
+            neuLg: '6px 6px 0px 0px #000000'
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #FFFDF5;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .neu-card {
+      border: 3px solid #000;
+      box-shadow: 4px 4px 0px 0px #000;
+      border-radius: 14px;
+    }
+    .neu-btn {
+      border: 3px solid #000;
+      box-shadow: 4px 4px 0px 0px #000;
+      border-radius: 12px;
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    .neu-btn:active {
+      transform: translate(3px, 3px);
+      box-shadow: 1px 1px 0px 0px #000;
+    }
+    #map {
+      height: 220px;
+      width: 100%;
+      border: 3px solid #000;
+      border-radius: 12px;
+      z-index: 1;
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 14px;
+      background: #fff;
+      border: 3px solid #000;
+      border-radius: 999px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      background: #FFE600;
+      border: 3px solid #000;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-black pb-10">
+
+  <div class="max-w-md mx-auto p-4 space-y-4">
+
+    <!-- Header -->
+    <header class="neu-card bg-neuCyan p-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-black tracking-tight leading-none">VELAX SOUND SIM</h1>
+        <p class="text-xs font-bold mt-1">Yadea Velax H • Goojodoq IPX7</p>
+      </div>
+      <div id="statusBadge" class="px-3 py-1 bg-white border-2 border-black rounded-full text-xs font-black">
+        STANDBY
+      </div>
+    </header>
+
+    <!-- Speedometer & Diagnostik Sensor -->
+    <section class="neu-card bg-white p-4 text-center relative overflow-hidden">
+      <div class="flex justify-between items-center text-[11px] font-black mb-1">
+        <span class="px-2 py-0.5 bg-neuYellow border-2 border-black rounded" id="sourceBadge">SRC: IDLE</span>
+        <span class="px-2 py-0.5 bg-gray-100 border-2 border-black rounded" id="accBadge">ACC: -- m</span>
+      </div>
+
+      <div class="my-2">
+        <span id="speedValue" class="text-6xl font-black tracking-tighter tabular-nums">0.0</span>
+        <span class="text-lg font-black ml-1">km/h</span>
+      </div>
+
+      <!-- Bar Visualizer Kecepatan -->
+      <div class="w-full h-4 bg-gray-200 border-2 border-black rounded-full overflow-hidden">
+        <div id="speedBar" class="h-full bg-neuPink transition-all duration-100" style="width: 0%;"></div>
+      </div>
+
+      <p id="coordText" class="text-[11px] font-mono font-bold text-gray-700 mt-2">
+        Lat: -- | Lon: --
+      </p>
+    </section>
+
+    <!-- Peta Live Tracking -->
+    <section class="neu-card bg-neuYellow p-3 space-y-2">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-black uppercase tracking-wide">Peta Deteksi Gerak (Live GPS)</h2>
+        <button id="btnCenterMap" class="px-2 py-1 bg-white border-2 border-black rounded text-[11px] font-black active:translate-y-0.5">
+          Pusatkan
+        </button>
+      </div>
+      <div id="map"></div>
+    </section>
+
+    <!-- Tombol Utama Start / Stop -->
+    <div class="grid grid-cols-3 gap-3">
+      <button id="btnToggleEngine" class="col-span-2 neu-btn bg-neuGreen py-4 text-lg font-black uppercase tracking-wide">
+        MULAI ENGINE SOUND
+      </button>
+      <button id="btnPing" class="neu-btn bg-neuPink text-white py-4 text-xs font-black uppercase leading-tight">
+        PING<br/>PEJALAN<br/>KAKI
+      </button>
+    </div>
+
+    <!-- Mode Input: GPS vs Simulasi & Toggle Gang Creep -->
+    <section class="neu-card bg-white p-4 space-y-3">
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnModeGps" class="neu-btn bg-neuCyan py-2 text-xs font-black uppercase">
+          Mode GPS + Sensor
+        </button>
+        <button id="btnModeSim" class="neu-btn bg-gray-100 py-2 text-xs font-black uppercase">
+          Mode Simulasi
+        </button>
+      </div>
+
+      <!-- Gang Creep Toggle -->
+      <label class="flex items-center justify-between p-2.5 bg-neuYellow/40 border-2 border-black rounded-lg cursor-pointer">
+        <div>
+          <p class="text-xs font-black">Mode Gang Creep (Anti-Senyap)</p>
+          <p class="text-[10px] font-bold text-gray-700">Jaga suara halus (~4.5 km/h) saat GPS gang 0</p>
+        </div>
+        <input id="chkGangMode" type="checkbox" checked class="w-5 h-5 accent-black" />
+      </label>
+
+      <!-- Slider Simulasi -->
+      <div id="simControls" class="hidden space-y-1 pt-1">
+        <div class="flex justify-between text-xs font-black">
+          <span>Geser Gas Simulasi</span>
+          <span id="simLabel">0 km/h</span>
+        </div>
+        <input id="simSlider" type="range" min="0" max="50" step="0.5" value="0" class="w-full" />
+      </div>
+    </section>
+
+    <!-- Pilihan Karakter Suara & Volume -->
+    <section class="neu-card bg-white p-4 space-y-3">
+      <div>
+        <p class="text-xs font-black uppercase mb-2">Karakter Suara</p>
+        <div class="grid grid-cols-3 gap-2">
+          <button data-sound="futuristic" class="sound-btn neu-btn bg-neuCyan py-2 text-[11px] font-black">
+            EV Hum
+          </button>
+          <button data-sound="sport" class="sound-btn neu-btn bg-gray-100 py-2 text-[11px] font-black">
+            Sport EV
+          </button>
+          <button data-sound="engine" class="sound-btn neu-btn bg-gray-100 py-2 text-[11px] font-black">
+            Mesin
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="flex justify-between text-xs font-black">
+          <span>Volume Master</span>
+          <span id="volLabel">80%</span>
+        </div>
+        <input id="volSlider" type="range" min="0" max="1" step="0.05" value="0.8" class="w-full" />
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. STATE & FUSION CONFIG
+    // =========================================================================
+    const state = {
+      running: false,
+      mode: 'gps', // 'gps' | 'sim'
+      soundType: 'futuristic', // 'futuristic' | 'sport' | 'engine'
+      volume: 0.8,
+      simSpeedKmh: 0,
+      gangMode: true,
+
+      // Sensor Fusion
+      lastPos: null,
+      fusedGpsKmh: 0,
+      motionKmh: 0,
+      lastMotionMs: 0,
+      accuracy: null,
+      source: 'IDLE',
+      effectiveKmh: 0,
+      watchId: null
+    };
+
+    // Elemen UI
+    const elSpeed = document.getElementById('speedValue');
+    const elSpeedBar = document.getElementById('speedBar');
+    const elStatus = document.getElementById('statusBadge');
+    const elSource = document.getElementById('sourceBadge');
+    const elAcc = document.getElementById('accBadge');
+    const elCoord = document.getElementById('coordText');
+    const btnToggle = document.getElementById('btnToggleEngine');
+    const btnPing = document.getElementById('btnPing');
+    const btnModeGps = document.getElementById('btnModeGps');
+    const btnModeSim = document.getElementById('btnModeSim');
+    const chkGangMode = document.getElementById('chkGangMode');
+    const simControls = document.getElementById('simControls');
+    const simSlider = document.getElementById('simSlider');
+    const simLabel = document.getElementById('simLabel');
+    const volSlider = document.getElementById('volSlider');
+    const volLabel = document.getElementById('volLabel');
+    const btnCenterMap = document.getElementById('btnCenterMap');
+
+    // =========================================================================
+    // 2. PETA LEAFLET (LIVE TRACKING)
+    // =========================================================================
+    // Default awal: Jakarta Utara (akan otomatis pindah begitu GPS lock)
+    const map = L.map('map', { zoomControl: true }).setView([-6.1214, 106.9004], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OSM'
+    }).addTo(map);
+
+    let marker = null;
+    let accuracyCircle = null;
+    let pathLine = L.polyline([], { color: '#FF4F9A', weight: 5, opacity: 0.9 }).addTo(map);
+    let userLatLng = null;
+
+    function updateMap(lat, lon, acc) {
+      userLatLng = [lat, lon];
+      if (!marker) {
+        marker = L.circleMarker(userLatLng, {
+          radius: 9,
+          fillColor: '#00F0FF',
+          color: '#000',
+          weight: 3,
+          fillOpacity: 1
+        }).addTo(map);
+        accuracyCircle = L.circle(userLatLng, {
+          radius: acc || 10,
+          color: '#000',
+          weight: 1.5,
+          fillColor: '#FFE600',
+          fillOpacity: 0.2
+        }).addTo(map);
+        map.setView(userLatLng, 18);
+      } else {
+        marker.setLatLng(userLatLng);
+        accuracyCircle.setLatLng(userLatLng).setRadius(acc || 10);
+        map.panTo(userLatLng, { animate: true, duration: 0.4 });
+      }
+      if (acc <= 35) {
+        pathLine.addLatLng(userLatLng);
+      }
+    }
+
+    btnCenterMap.addEventListener('click', () => {
+      if (userLatLng) map.setView(userLatLng, 18);
+    });
+
+    // =========================================================================
+    // 3. WEB AUDIO API ENGINE (TANPA FILE MP3)
+    // =========================================================================
+    let audioCtx = null;
+    let masterGain = null;
+    let osc1 = null;
+    let osc2 = null;
+    let subOsc = null;
+    let filterNode = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      stopOscillators();
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0;
+
+      filterNode = audioCtx.createBiquadFilter();
+      filterNode.type = 'lowpass';
+      filterNode.frequency.value = 400;
+
+      osc1 = audioCtx.createOscillator();
+      osc2 = audioCtx.createOscillator();
+      subOsc = audioCtx.createOscillator();
+
+      const osc1Gain = audioCtx.createGain();
+      const osc2Gain = audioCtx.createGain();
+      const subGain = audioCtx.createGain();
+
+      applySoundCharacter(osc1, osc2, subOsc, osc1Gain, osc2Gain, subGain);
+
+      osc1.connect(osc1Gain).connect(filterNode);
+      osc2.connect(osc2Gain).connect(filterNode);
+      subOsc.connect(subGain).connect(filterNode);
+      filterNode.connect(masterGain).connect(audioCtx.destination);
+
+      osc1.start();
+      osc2.start();
+      subOsc.start();
+    }
+
+    function applySoundCharacter(o1, o2, sub, g1, g2, gs) {
+      if (state.soundType === 'futuristic') {
+        o1.type = 'sine';
+        o2.type = 'triangle';
+        sub.type = 'sine';
+        g1.gain.value = 0.5;
+        g2.gain.value = 0.25;
+        gs.gain.value = 0.35;
+      } else if (state.soundType === 'sport') {
+        o1.type = 'sawtooth';
+        o2.type = 'triangle';
+        sub.type = 'square';
+        g1.gain.value = 0.25;
+        g2.gain.value = 0.35;
+        gs.gain.value = 0.15;
+      } else {
+        o1.type = 'sawtooth';
+        o2.type = 'square';
+        sub.type = 'sawtooth';
+        g1.gain.value = 0.3;
+        g2.gain.value = 0.15;
+        gs.gain.value = 0.3;
+      }
+    }
+
+    function stopOscillators() {
+      [osc1, osc2, subOsc].forEach((o) => {
+        if (o) {
+          try { o.stop(); o.disconnect(); } catch (e) {}
+        }
+      });
+      osc1 = osc2 = subOsc = null;
+    }
+
+    function updateAudioBySpeed(kmh) {
+      if (!audioCtx || !masterGain || !osc1 || !state.running) return;
+      const now = audioCtx.currentTime;
+      const norm = Math.min(1, Math.max(0, kmh / 45));
+
+      let baseFreq = 90 + norm * 260;
+      if (state.soundType === 'sport') baseFreq = 110 + norm * 380;
+      if (state.soundType === 'engine') baseFreq = 55 + norm * 165;
+
+      osc1.frequency.setTargetAtTime(baseFreq, now, 0.08);
+      osc2.frequency.setTargetAtTime(baseFreq * (state.soundType === 'engine' ? 2.0 : 1.5), now, 0.08);
+      subOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.08);
+
+      const cutoff = 280 + norm * 1600;
+      filterNode.frequency.setTargetAtTime(cutoff, now, 0.08);
+
+      const targetGain = kmh > 0.2 ? (0.28 + norm * 0.55) * state.volume : 0;
+      masterGain.gain.setTargetAtTime(targetGain, now, 0.1);
+    }
+
+    function playPedestrianPing() {
+      if (!audioCtx) initAudio();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const pingOsc = audioCtx.createOscillator();
+      const pingGain = audioCtx.createGain();
+      pingOsc.type = 'sine';
+      pingOsc.frequency.setValueAtTime(1046, now); // C6
+      pingOsc.frequency.exponentialRampToValueAtTime(1318, now + 0.12); // E6
+      pingGain.gain.setValueAtTime(0.001, now);
+      pingGain.gain.exponentialRampToValueAtTime(0.7 * state.volume, now + 0.02);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      pingOsc.connect(pingGain).connect(audioCtx.destination);
+      pingOsc.start(now);
+      pingOsc.stop(now + 0.36);
+    }
+
+    // =========================================================================
+    // 4. SENSOR FUSION (GPS SPEED -> HAVERSINE DELTA -> ACCELEROMETER)
+    // =========================================================================
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function startGps() {
+      if (!('geolocation' in navigator)) {
+        elSource.textContent = 'SRC: NO GPS';
+        return;
+      }
+      if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
+
+      state.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, speed, accuracy } = pos.coords;
+          const now = pos.timestamp || Date.now();
+          state.accuracy = accuracy;
+
+          elAcc.textContent = `ACC: ${Math.round(accuracy)} m`;
+          elCoord.textContent = `Lat: ${latitude.toFixed(5)} | Lon: ${longitude.toFixed(5)}`;
+          updateMap(latitude, longitude, accuracy);
+
+          let candidateKmh = null;
+          if (typeof speed === 'number' && !Number.isNaN(speed) && speed > 0.4 && accuracy <= 35) {
+            candidateKmh = speed * 3.6;
+            state.source = 'GPS';
+          } else if (state.lastPos) {
+            const dtSec = (now - state.lastPos.ts) / 1000;
+            const distM = haversineMeters(state.lastPos.lat, state.lastPos.lon, latitude, longitude);
+            if (dtSec >= 0.8 && dtSec <= 6 && distM >= 2.5 && accuracy <= 45) {
+              candidateKmh = (distM / dtSec) * 3.6;
+              state.source = 'DELTA';
+            }
+          }
+
+          state.lastPos = { lat: latitude, lon: longitude, ts: now };
+          if (candidateKmh !== null) {
+            state.fusedGpsKmh = state.fusedGpsKmh * 0.6 + candidateKmh * 0.4;
+          } else {
+            state.fusedGpsKmh = Math.max(0, state.fusedGpsKmh * 0.8);
+          }
+        },
+        (err) => {
+          elSource.textContent = `GPS ERR: ${err.code}`;
+        },
+        { enableHighAccuracy: true, maximumAge: 500, timeout: 5000 }
+      );
+    }
+
+    function initMotionSensor() {
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        DeviceMotionEvent.requestPermission().catch(() => {});
+      }
+      window.addEventListener('devicemotion', (e) => {
+        const now = performance.now();
+        const dt = state.lastMotionMs ? (now - state.lastMotionMs) / 1000 : 0;
+        state.lastMotionMs = now;
+        if (dt <= 0 || dt > 0.25) return;
+
+        const a = e.acceleration;
+        if (!a || a.x === null) return;
+        const mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+
+        // Threshold anti-getaran stang
+        if (mag > 1.25) {
+          state.motionKmh = Math.min(20, state.motionKmh + mag * dt * 6.0);
+          if (state.fusedGpsKmh < 1.5) state.source = 'MOTION';
+        } else {
+          state.motionKmh = Math.max(0, state.motionKmh - dt * 5.0);
+        }
+      });
+    }
+
+    // Loop update kecepatan & suara (10x per detik)
+    setInterval(() => {
+      if (!state.running) {
+        state.effectiveKmh = 0;
+        elSpeed.textContent = '0.0';
+        elSpeedBar.style.width = '0%';
+        return;
+      }
+
+      if (state.mode === 'sim') {
+        state.effectiveKmh = state.simSpeedKmh;
+        state.source = 'SIMULASI';
+      } else {
+        const gpsFresh = state.lastPos && Date.now() - state.lastPos.ts < 3000;
+        const base = gpsFresh ? Math.max(state.fusedGpsKmh, state.motionKmh) : state.motionKmh;
+
+        if (base < 1.5 && state.gangMode) {
+          state.effectiveKmh = 4.5; // Gang Creep floor
+          state.source = 'GANG_IDLE';
+        } else {
+          state.effectiveKmh = Math.min(60, base);
+        }
+      }
+
+      elSpeed.textContent = state.effectiveKmh.toFixed(1);
+      elSpeedBar.style.width = `${Math.min(100, (state.effectiveKmh / 50) * 100)}%`;
+      elSource.textContent = `SRC: ${state.source}`;
+      updateAudioBySpeed(state.effectiveKmh);
+    }, 100);
+
+    // =========================================================================
+    // 5. EVENT LISTENERS UI
+    // =========================================================================
+    btnToggle.addEventListener('click', () => {
+      state.running = !state.running;
+      if (state.running) {
+        initAudio();
+        initMotionSensor();
+        if (state.mode === 'gps') startGps();
+        btnToggle.textContent = 'HENTIKAN SUARA';
+        btnToggle.classList.remove('bg-neuGreen');
+        btnToggle.classList.add('bg-neuPink', 'text-white');
+        elStatus.textContent = 'AKTIF';
+        elStatus.classList.add('bg-neuGreen');
+      } else {
+        if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+        btnToggle.textContent = 'MULAI ENGINE SOUND';
+        btnToggle.classList.add('bg-neuGreen');
+        btnToggle.classList.remove('bg-neuPink', 'text-white');
+        elStatus.textContent = 'STANDBY';
+        elStatus.classList.remove('bg-neuGreen');
+      }
+    });
+
+    btnPing.addEventListener('click', playPedestrianPing);
+
+    btnModeGps.addEventListener('click', () => {
+      state.mode = 'gps';
+      btnModeGps.classList.replace('bg-gray-100', 'bg-neuCyan');
+      btnModeSim.classList.replace('bg-neuCyan', 'bg-gray-100');
+      simControls.classList.add('hidden');
+      if (state.running) startGps();
+    });
+
+    btnModeSim.addEventListener('click', () => {
+      state.mode = 'sim';
+      btnModeSim.classList.replace('bg-gray-100', 'bg-neuCyan');
+      btnModeGps.classList.replace('bg-neuCyan', 'bg-gray-100');
+      simControls.classList.remove('hidden');
+    });
+
+    chkGangMode.addEventListener('change', (e) => {
+      state.gangMode = e.target.checked;
+    });
+
+    simSlider.addEventListener('input', (e) => {
+      state.simSpeedKmh = parseFloat(e.target.value);
+      simLabel.textContent = `${state.simSpeedKmh} km/h`;
+    });
+
+    volSlider.addEventListener('input', (e) => {
+      state.volume = parseFloat(e.target.value);
+      volLabel.textContent = `${Math.round(state.volume * 100)}%`;
+    });
+
+    document.querySelectorAll('.sound-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.soundType = btn.dataset.sound;
+        document.querySelectorAll('.sound-btn').forEach((b) => {
+          b.classList.remove('bg-neuCyan');
+          b.classList.add('bg-gray-100');
+        });
+        btn.classList.remove('bg-gray-100');
+        btn.classList.add('bg-neuCyan');
+        if (state.running) initAudio();
+      });
+    });
+
+    // =========================================================================
+    // 6. REGISTRASI SERVICE WORKER (PWA)
+    // =========================================================================
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
